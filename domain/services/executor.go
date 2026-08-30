@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 
 	"github.com/CSKU-Lab/go-grader/domain/constants/execution"
@@ -164,6 +165,48 @@ func (r *executorBuilder) Build() (*executor, error) {
 	return exec, nil
 }
 
+// statusFromMetadata translates isolate's machine-readable failure status into
+// the status exposed by the grader API. This keeps timeout, memory, runtime,
+// and signal failures visible to playground clients instead of collapsing them
+// into the generic RUN_FAILED status.
+func statusFromMetadata(metadata *models.Metadata, limits *models.Limit) execution.Status {
+	if metadata == nil {
+		return execution.RUN_FAILED
+	}
+
+	var status execution.Status
+	switch metadata.FailedStatus {
+	case "TO":
+		status = execution.TIME_LIMIT_EXCEEDED
+	case "RE":
+		status = execution.RUNTIME_ERROR
+	case "SG":
+		status = execution.SIGNAL_ERROR
+	case "XX":
+		status = execution.GRADER_ERROR
+	default:
+		message := strings.ToLower(metadata.FailedMessage)
+		switch {
+		case strings.Contains(message, "time limit") || strings.Contains(message, "timed out"):
+			status = execution.TIME_LIMIT_EXCEEDED
+		case strings.Contains(message, "memory"):
+			status = execution.MEMORY_LIMIT_EXCEEDED
+		case strings.Contains(message, "signal"):
+			status = execution.SIGNAL_ERROR
+		case strings.Contains(message, "runtime"):
+			status = execution.RUNTIME_ERROR
+		default:
+			status = execution.RUN_FAILED
+		}
+	}
+
+	if limits != nil && limits.Memory != 0 && metadata.Memory > limits.Memory {
+		status = execution.MEMORY_LIMIT_EXCEEDED
+	}
+
+	return status
+}
+
 func (r *executor) Run(ctx context.Context) (*models.RunResult, error) {
 	instance := r.isolateService.NewRunInstance()
 	instance.Init(ctx)
@@ -190,9 +233,22 @@ func (r *executor) Run(ctx context.Context) (*models.RunResult, error) {
 
 	output, err := instance.RunFromDir(ctx, r.runner.Path, r.input, r.limits)
 	if err != nil {
+		r.logger.Infow("Run error", "error", err.Error(), "output", output)
+		metadata, metadataErr := instance.GetMetadata()
+		if metadataErr == nil && (metadata.FailedStatus != "" || metadata.FailedMessage != "") {
+			return &models.RunResult{
+				Status:   statusFromMetadata(metadata, r.limits),
+				Output:   output,
+				WallTime: metadataValue(metadata, func(m *models.Metadata) float32 { return m.WallTime }),
+				Memory:   metadataValue(metadata, func(m *models.Metadata) int32 { return m.Memory }),
+			}, nil
+		}
+		if metadataErr != nil {
+			r.logger.Warnw("Cannot read metadata after run error", "error", metadataErr)
+		}
+
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			r.logger.Infow("Run error", "error", err.Error(), "output", output)
 			return &models.RunResult{
 				Status: execution.RUN_FAILED,
 				Output: output,
@@ -216,6 +272,14 @@ func (r *executor) Run(ctx context.Context) (*models.RunResult, error) {
 	}
 
 	return runResult, nil
+}
+
+func metadataValue[T any](metadata *models.Metadata, value func(*models.Metadata) T) T {
+	var zero T
+	if metadata == nil {
+		return zero
+	}
+	return value(metadata)
 }
 
 func (r *executor) Grade(ctx context.Context) (*models.GradeResult, error) {
@@ -443,21 +507,7 @@ func (t *testcaseGroupRunner) RunTestCase(ctx context.Context, tc *models.TestCa
 
 	status := execution.RUN_PASSED
 	if metadata.FailedStatus != "" {
-		switch metadata.FailedStatus {
-		case "TO":
-			status = execution.TIME_LIMIT_EXCEEDED
-		case "RE":
-			status = execution.RUNTIME_ERROR
-		case "SG":
-			status = execution.SIGNAL_ERROR
-		case "XX":
-			status = execution.GRADER_ERROR
-		}
-
-		if t.limits.Memory != 0 && metadata.Memory > t.limits.Memory {
-			status = execution.MEMORY_LIMIT_EXCEEDED
-		}
-
+		status = statusFromMetadata(metadata, t.limits)
 	}
 
 	return output, &testcaseMetadata{
