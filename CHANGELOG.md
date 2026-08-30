@@ -1,3 +1,10 @@
+## [0.7.14](https://github.com/CSKU-Lab/go-grader/compare/v0.7.13...v0.7.14) (2026-08-30)
+
+
+### Bug Fixes
+
+* preserve explicit run failure statuses ([53e30f4](https://github.com/CSKU-Lab/go-grader/commit/53e30f4088c383bec9bba866032227ca568a1c8f))
+
 ## [0.7.13](https://github.com/CSKU-Lab/go-grader/compare/v0.7.12...v0.7.13) (2026-07-20)
 
 
