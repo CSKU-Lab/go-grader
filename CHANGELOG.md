@@ -1,3 +1,10 @@
+# [0.8.0](https://github.com/CSKU-Lab/go-grader/compare/v0.7.14...v0.8.0) (2026-08-30)
+
+
+### Features
+
+* **grader:** sync resource visibility proto ([ad6c0aa](https://github.com/CSKU-Lab/go-grader/commit/ad6c0aaa18472939ffb1e1d4afd46b2e0c12922d))
+
 ## [0.7.14](https://github.com/CSKU-Lab/go-grader/compare/v0.7.13...v0.7.14) (2026-08-30)
 
 
