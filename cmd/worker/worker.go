@@ -10,7 +10,6 @@ import (
 	"syscall"
 	"time"
 
-	cskuotel "github.com/CSKU-Lab/otel"
 	"github.com/CSKU-Lab/go-grader/configs"
 	"github.com/CSKU-Lab/go-grader/domain/constants/broadcast"
 	"github.com/CSKU-Lab/go-grader/domain/constants/execution"
@@ -20,6 +19,7 @@ import (
 	taskPB "github.com/CSKU-Lab/go-grader/genproto/task/v1"
 	"github.com/CSKU-Lab/go-grader/internal/logging"
 	"github.com/CSKU-Lab/go-grader/internal/setup"
+	cskuotel "github.com/CSKU-Lab/otel"
 	"github.com/CSKU-Lab/queue"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
@@ -88,17 +88,19 @@ func main() {
 		}
 	}()
 
-	otelShutdown, err := cskuotel.Init(context.Background())
-	if err != nil {
-		logger.Warnw("tracing unavailable", "error", err)
-	} else {
-		defer func() {
-			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			if err := otelShutdown(shutdownCtx); err != nil {
-				logger.Warnw("tracer shutdown error", "error", err)
-			}
-		}()
+	if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") != "" {
+		otelShutdown, err := cskuotel.Init(context.Background())
+		if err != nil {
+			logger.Warnw("tracing unavailable", "error", err)
+		} else {
+			defer func() {
+				shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := otelShutdown(shutdownCtx); err != nil {
+					logger.Warnw("tracer shutdown error", "error", err)
+				}
+			}()
+		}
 	}
 
 	env := configs.NewEnv(logger)
