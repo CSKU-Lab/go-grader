@@ -56,3 +56,12 @@ func TestStatusFromMetadataOOMKilled(t *testing.T) {
 		})
 	}
 }
+
+func TestCompileArgs(t *testing.T) {
+	args := compileArgs()
+	for _, want := range []string{"--env=HOME=/box", "--open-files=1024", "--processes=0"} {
+		if !slices.Contains(args, want) {
+			t.Fatalf("compileArgs() = %q, missing %q", args, want)
+		}
+	}
+}

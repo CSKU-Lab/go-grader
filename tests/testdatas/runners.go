@@ -19,7 +19,7 @@ var Runners = []models.RunnerConfig{
 	},
 	{
 		ID:          "go_test",
-		BuildScript: "#!/bin/bash\n\nexport GOCACHE=\"$(pwd)/.gocache\"\ngo build -o main main.go",
+		BuildScript: "#!/bin/bash\n\ngo build -o main main.go",
 		RunScript:   "#!/bin/bash\n\n./main",
 	},
 	{

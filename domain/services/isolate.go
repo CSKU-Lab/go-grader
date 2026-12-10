@@ -274,17 +274,30 @@ func (i *IsolateInstance) RemoveDir(name string) error {
 	return os.RemoveAll(dirPath)
 }
 
+// compileArgs are the sandbox settings shared by every build step.
+//
+// HOME points at the box so toolchains that need a cache or config directory
+// (go build's GOCACHE, cargo, npm) find a writable one without each runner
+// script exporting it. isolate's default of 64 open files is too few for a
+// cold `go build`, which runs one compiler per CPU in parallel.
+func compileArgs() []string {
+	return []string{
+		"--env=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		"--env=HOME=/box",
+		"--processes=0",
+		"--open-files=1024",
+	}
+}
+
 func (i *IsolateInstance) Compile(ctx context.Context) (string, error) {
 	i.log("Compiling program...")
 
-	args := []string{
-		"--env=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-		"--processes=0",
+	args := append(compileArgs(),
 		"--stderr-to-stdout",
 		"--run",
 		"--",
 		"build_script.sh",
-	}
+	)
 
 	output, err := i.execute(ctx, args...)
 	if err != nil {
@@ -304,15 +317,13 @@ func (i *IsolateInstance) Compile(ctx context.Context) (string, error) {
 func (i *IsolateInstance) CompileUsing(ctx context.Context, scriptDir string) (string, error) {
 	i.log("Compiling program...")
 
-	args := []string{
-		"--env=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+	args := append(compileArgs(),
 		fmt.Sprintf("--dir=%s", scriptDir),
-		"--processes=0",
 		"--stderr-to-stdout",
 		"--run",
 		"--",
 		fmt.Sprintf("%s/build_script.sh", scriptDir),
-	}
+	)
 
 	output, err := i.execute(ctx, args...)
 	if err != nil {
