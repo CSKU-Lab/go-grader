@@ -15,6 +15,7 @@ type env struct {
 	port             string
 	runQueueAmount   string
 	gradeQueueAmount string
+	isolateCgroup    string
 	logger           *zap.SugaredLogger
 }
 
@@ -39,6 +40,7 @@ func NewEnv(logger *zap.SugaredLogger) *env {
 		port:             os.Getenv("PORT"),
 		runQueueAmount:   os.Getenv("RUN_QUEUE_AMOUNT"),
 		gradeQueueAmount: os.Getenv("GRADE_QUEUE_AMOUNT"),
+		isolateCgroup:    os.Getenv("ISOLATE_CGROUP"),
 		logger:           logger,
 	}
 }
@@ -95,4 +97,18 @@ func (m *env) GetGradeQueueAmount() int {
 	}
 
 	return amount
+}
+
+// GetIsolateCgroup reports whether isolate runs in control-group mode
+// (ISOLATE_CGROUP=true). The container entrypoint must have delegated a cgroup
+// subtree to isolate first (docker/worker/cg-setup.sh). Defaults to false.
+func (m *env) GetIsolateCgroup() bool {
+	if m.isolateCgroup == "" {
+		return false
+	}
+	enabled, err := strconv.ParseBool(m.isolateCgroup)
+	if err != nil {
+		m.logger.Fatal("ISOLATE_CGROUP is not a valid boolean")
+	}
+	return enabled
 }

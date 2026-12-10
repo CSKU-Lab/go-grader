@@ -11,10 +11,25 @@ type Metadata struct {
 	FailedMessage string  `json:"failed_message"`
 	Time          float32 `json:"time"`
 	WallTime      float32 `json:"wall_time"`
-	Memory        int32   `json:"memory"`
+	// Memory is the peak memory in KB: cg-mem (whole box, control-group mode)
+	// when isolate reports it, otherwise max-rss (largest single process).
+	Memory int32 `json:"memory"`
+	// OOMKilled is set when the kernel OOM-killed a process in the box's
+	// control group, i.e. the program hit --cg-mem (control-group mode only).
+	OOMKilled bool `json:"oom_killed"`
 }
 
 /*
+*cg-mem*::
+
+	When control groups are enabled, this is the peak memory usage of the
+	whole control group (in kilobytes).
+
+*cg-oom-killed*::
+
+	Present when the program was killed by the out-of-memory killer
+	(e.g., because it has exceeded the memory limit of its control group).
+
 *max-rss*::
 
 	Maximum resident set size of the process (in kilobytes).
@@ -42,7 +57,20 @@ type Metadata struct {
 */
 func ParseMetadata(metadataStr string) (*Metadata, error) {
 	var metadata Metadata
+	var maxRSS, cgMem int32
+	var hasCgMem bool
 	for line := range strings.SplitSeq(metadataStr, "\n") {
+		if strings.HasPrefix(line, "cg-mem:") {
+			value := strings.TrimSpace(strings.TrimPrefix(line, "cg-mem:"))
+			valueInt, err := strconv.Atoi(value)
+			if err != nil {
+				return nil, fmt.Errorf("cannot parse cg-mem: %w", err)
+			}
+			cgMem, hasCgMem = int32(valueInt), true
+		}
+		if strings.HasPrefix(line, "cg-oom-killed:") {
+			metadata.OOMKilled = true
+		}
 		if strings.HasPrefix(line, "status:") {
 			status := strings.TrimSpace(strings.TrimPrefix(line, "status:"))
 			metadata.FailedStatus = status
@@ -74,8 +102,12 @@ func ParseMetadata(metadataStr string) (*Metadata, error) {
 			if err != nil {
 				return nil, fmt.Errorf("cannot parse memory: %w", err)
 			}
-			metadata.Memory = int32(memoryInt)
+			maxRSS = int32(memoryInt)
 		}
+	}
+	metadata.Memory = maxRSS
+	if hasCgMem {
+		metadata.Memory = cgMem
 	}
 	return &metadata, nil
 }

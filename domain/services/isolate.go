@@ -44,7 +44,21 @@ func (b *limitedBuffer) String() string { return string(b.buf) }
 type IsolateService struct {
 	runBoxIds   chan int
 	gradeBoxIds chan int
+	cgroups     bool
 	logger      *zap.SugaredLogger
+}
+
+// WithCgroups switches isolate to control-group mode (--cg). Memory limits then
+// apply to memory actually used (--cg-mem) instead of reserved address space
+// (--mem, RLIMIT_AS), which Go and the JVM exceed by ~1–4 GiB before running
+// any user code; and --time counts CPU across every process of the program.
+// Requires a delegated cgroup subtree (docker/worker/cg-setup.sh).
+func (s *IsolateService) WithCgroups(enabled bool) *IsolateService {
+	s.cgroups = enabled
+	if enabled {
+		s.logger.Info("isolate control-group mode enabled (--cg)")
+	}
+	return s
 }
 
 func NewIsolateService(logger *zap.SugaredLogger, runQueueAmount int, gradeQueueAmount int) *IsolateService {
@@ -74,6 +88,7 @@ type IsolateInstance struct {
 	metadataPath string
 	comparePath  string
 	boxIds       chan int
+	cgroups      bool
 	logger       *zap.SugaredLogger
 }
 
@@ -86,6 +101,7 @@ func (s *IsolateService) NewRunInstance() *IsolateInstance {
 		metadataPath: fmt.Sprintf(constants.SANDBOX_PATH+"/metadata", boxID),
 		comparePath:  fmt.Sprintf(constants.SANDBOX_PATH+"/compare", boxID),
 		boxIds:       s.runBoxIds,
+		cgroups:      s.cgroups,
 		logger:       s.logger,
 	}
 
@@ -107,6 +123,7 @@ func (s *IsolateService) NewGradeInstance() *IsolateInstance {
 		metadataPath: fmt.Sprintf(constants.SANDBOX_PATH+"/metadata", boxID),
 		comparePath:  fmt.Sprintf(constants.SANDBOX_PATH+"/compare", boxID),
 		boxIds:       s.gradeBoxIds,
+		cgroups:      s.cgroups,
 		logger:       s.logger,
 	}
 
@@ -131,15 +148,52 @@ const maxIsolateOutputBytes = 16 << 20
 
 // isolateGlobalArgs are prepended to every isolate invocation for a box.
 //
-// NOTE: no --cg. isolate's wall-time limit already kills a runaway program
-// (including one forked from run_script.sh) without control groups — verified
-// against isolate 2.0 in this image. --cg additionally requires a delegated
-// cgroup subtree (/run/isolate/cgroup) that is not set up in the worker pod, so
-// enabling it here breaks isolate entirely. Proper --cg support (needed only for
-// per-cgroup CPU-time accounting of multi-process programs) is tracked
-// separately as an infra change.
+// --cg is added only in control-group mode (IsolateService.WithCgroups): it
+// needs a delegated cgroup subtree recorded in /run/isolate/cgroup by
+// isolate-cg-keeper (docker/worker/cg-setup.sh). Without that subtree, --cg
+// breaks isolate entirely, so it must be on for --init, --run and --cleanup
+// alike, or off for all of them.
 func (i *IsolateInstance) isolateGlobalArgs() []string {
-	return []string{fmt.Sprintf("--box-id=%d", i.boxID)}
+	args := []string{fmt.Sprintf("--box-id=%d", i.boxID)}
+	if i.cgroups {
+		args = append(args, "--cg")
+	}
+	return args
+}
+
+// freshCgroup gives the box a new control group while keeping its files.
+//
+// isolate creates a box's cgroup at --init and reuses it for every --run until
+// --cleanup, so memory.peak and the OOM-kill counter accumulate across runs: a
+// `go build` leaves a ~350 MB peak that the following program run would report
+// as its own memory use (and its OOM kills would stick). Call this between the
+// compile and the run. The box directory is moved aside and restored by rename,
+// so ownership and permissions are unchanged. No-op outside cgroup mode.
+func (i *IsolateInstance) freshCgroup(ctx context.Context) error {
+	if !i.cgroups {
+		return nil
+	}
+
+	carry := fmt.Sprintf(constants.SANDBOX_PATH+"-carry", i.boxID)
+	if err := os.RemoveAll(carry); err != nil {
+		return fmt.Errorf("fresh cgroup: clear %s: %w", carry, err)
+	}
+	if err := os.Rename(i.boxPath, carry); err != nil {
+		return fmt.Errorf("fresh cgroup: stash box: %w", err)
+	}
+	if _, err := i.execute(ctx, "--cleanup"); err != nil {
+		return fmt.Errorf("fresh cgroup: cleanup: %w", err)
+	}
+	if _, err := i.execute(ctx, "--init"); err != nil {
+		return fmt.Errorf("fresh cgroup: init: %w", err)
+	}
+	if err := os.RemoveAll(i.boxPath); err != nil {
+		return fmt.Errorf("fresh cgroup: clear new box: %w", err)
+	}
+	if err := os.Rename(carry, i.boxPath); err != nil {
+		return fmt.Errorf("fresh cgroup: restore box: %w", err)
+	}
+	return nil
 }
 
 // run executes isolate and returns ONLY its stdout (the program output used for
@@ -240,7 +294,11 @@ func (i *IsolateInstance) Compile(ctx context.Context) (string, error) {
 
 	i.log("Compile done.")
 
-	return output, err
+	if err := i.freshCgroup(ctx); err != nil {
+		return output, err
+	}
+
+	return output, nil
 }
 
 func (i *IsolateInstance) CompileUsing(ctx context.Context, scriptDir string) (string, error) {
@@ -264,12 +322,16 @@ func (i *IsolateInstance) CompileUsing(ctx context.Context, scriptDir string) (s
 
 	i.log("Compile done.")
 
+	if err := i.freshCgroup(ctx); err != nil {
+		return output, err
+	}
+
 	return output, nil
 }
 
 func (i *IsolateInstance) Run(ctx context.Context, scriptDir string, input string, limit *models.Limit) (string, error) {
 	i.log("Running program...")
-	_limits := getLimitArgs(limit)
+	_limits := getLimitArgs(limit, i.cgroups)
 
 	args := []string{
 		"--meta=" + i.metadataPath,
@@ -306,7 +368,7 @@ func (i *IsolateInstance) Run(ctx context.Context, scriptDir string, input strin
 
 func (i *IsolateInstance) RunWithEnvVars(ctx context.Context, limit *models.Limit, envVars ...string) (string, error) {
 	i.log("Running program with env vars...")
-	_limits := getLimitArgs(limit)
+	_limits := getLimitArgs(limit, i.cgroups)
 
 	args := []string{
 		"--meta=" + i.metadataPath,
@@ -365,7 +427,7 @@ func (i *IsolateInstance) RunCompare(ctx context.Context) (output string, exitCo
 
 func (i *IsolateInstance) RunWithDir(ctx context.Context, mountDir string, limit *models.Limit) (string, error) {
 	i.log("Running program with mounted dir %s...", mountDir)
-	_limits := getLimitArgs(limit)
+	_limits := getLimitArgs(limit, i.cgroups)
 
 	args := []string{
 		"--meta=" + i.metadataPath,
@@ -396,7 +458,7 @@ func (i *IsolateInstance) RunWithDir(ctx context.Context, mountDir string, limit
 
 func (i *IsolateInstance) RunFromDir(ctx context.Context, scriptDir string, input string, limit *models.Limit, envVars ...string) (string, error) {
 	i.log("Running program...")
-	_limits := getLimitArgs(limit)
+	_limits := getLimitArgs(limit, i.cgroups)
 
 	args := []string{
 		"--meta=" + i.metadataPath,
@@ -455,7 +517,10 @@ func (i *IsolateInstance) GetCompareResult() (string, error) {
 	return string(data), nil
 }
 
-func getLimitArgs(limit *models.Limit) []string {
+// getLimitArgs turns limit into isolate flags. In cgroup mode the memory limit
+// is passed as --cg-mem (memory actually used by the whole box) instead of
+// --mem (RLIMIT_AS: reserved address space per process).
+func getLimitArgs(limit *models.Limit, cgroups bool) []string {
 	if limit == nil {
 		return nil
 	}
@@ -473,6 +538,9 @@ func getLimitArgs(limit *models.Limit) []string {
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
 			if field.Int() == 0 {
 				continue
+			}
+			if arg == "--mem" && cgroups {
+				arg = "--cg-mem"
 			}
 			args = append(args, fmt.Sprintf("%s=%d", arg, field.Int()))
 		case reflect.Float32, reflect.Float64:

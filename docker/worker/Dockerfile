@@ -22,5 +22,8 @@ FROM cskulab/isolate-with-compilers:1.0.0
 
 # Copy the binary from the build container to the final container
 COPY --from=build /app/worker /app/worker
+COPY docker/worker/cg-setup.sh docker/worker/entrypoint.sh /usr/local/bin/
 
-ENTRYPOINT ["/app/worker"]
+# entrypoint.sh delegates a cgroup subtree to isolate when ISOLATE_CGROUP=true,
+# then execs /app/worker.
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -17,4 +17,16 @@ var Runners = []models.RunnerConfig{
 		ID:        "python_test",
 		RunScript: "#!/bin/bash\n\npython3 main.py",
 	},
+	{
+		ID:          "go_test",
+		BuildScript: "#!/bin/bash\n\nexport GOCACHE=\"$(pwd)/.gocache\"\ngo build -o main main.go",
+		RunScript:   "#!/bin/bash\n\n./main",
+	},
+	{
+		// Default JVM flags on purpose: without cgroups the JVM cannot start
+		// under a 512 MiB --mem (it reserves heap from host RAM).
+		ID:          "java_test",
+		BuildScript: "#!/bin/bash\n\njavac Main.java",
+		RunScript:   "#!/bin/bash\n\njava Main",
+	},
 }

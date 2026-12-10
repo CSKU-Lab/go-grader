@@ -1,6 +1,8 @@
 package integration
 
 import (
+	"os"
+	"strconv"
 	"testing"
 
 	"github.com/CSKU-Lab/go-grader/domain/services"
@@ -18,7 +20,10 @@ func initTest(t *testing.T) (services.ExecutorService, func()) {
 	}
 
 	setup.Init(logger, testdatas.Runners, testdatas.Compares)
-	isolateService := services.NewIsolateService(logger, 2, 2)
+	// ISOLATE_CGROUP=true runs the suite in control-group mode; the container
+	// must have run docker/worker/cg-setup.sh first.
+	cgroups, _ := strconv.ParseBool(os.Getenv("ISOLATE_CGROUP"))
+	isolateService := services.NewIsolateService(logger, 2, 2).WithCgroups(cgroups)
 	runnerService := services.NewRunnerService(logger)
 	compareService := services.NewCompareService(logger)
 	executorService := services.NewExecutorService(logger, isolateService, runnerService, compareService)

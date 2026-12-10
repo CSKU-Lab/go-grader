@@ -181,7 +181,8 @@ func main() {
 
 	setup.Init(logger, runners, compares)
 
-	isolateService := services.NewIsolateService(logger, env.GetRunQueueAmount(), env.GetGradeQueueAmount())
+	isolateService := services.NewIsolateService(logger, env.GetRunQueueAmount(), env.GetGradeQueueAmount()).
+		WithCgroups(env.GetIsolateCgroup())
 	runnerService := services.NewRunnerService(logger)
 	compareService := services.NewCompareService(logger)
 	executorService := services.NewExecutorService(

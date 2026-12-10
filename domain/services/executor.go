@@ -165,6 +165,20 @@ func (r *executorBuilder) Build() (*executor, error) {
 	return exec, nil
 }
 
+// oomOwnLimitRatio: a box OOM-killed with a peak at or above this fraction of
+// the task's memory limit hit its own --cg-mem. A kill well below it came from
+// the shared cap on all boxes (cg-setup.sh's ISOLATE_CG_MEMORY_MAX) because
+// neighbouring boxes used the memory, which is not the program's fault.
+const oomOwnLimitRatio = 0.9
+
+// oomStatus classifies an OOM kill in control-group mode.
+func oomStatus(metadata *models.Metadata, limits *models.Limit) execution.Status {
+	if limits == nil || limits.Memory <= 0 || float64(metadata.Memory) >= oomOwnLimitRatio*float64(limits.Memory) {
+		return execution.MEMORY_LIMIT_EXCEEDED
+	}
+	return execution.GRADER_ERROR
+}
+
 // statusFromMetadata translates isolate's machine-readable failure status into
 // the status exposed by the grader API. This keeps timeout, memory, runtime,
 // and signal failures visible to playground clients instead of collapsing them
@@ -172,6 +186,12 @@ func (r *executorBuilder) Build() (*executor, error) {
 func statusFromMetadata(metadata *models.Metadata, limits *models.Limit) execution.Status {
 	if metadata == nil {
 		return execution.RUN_FAILED
+	}
+
+	// In control-group mode a program over --cg-mem is OOM-killed (status SG);
+	// report that as a memory verdict, not a signal error.
+	if metadata.OOMKilled {
+		return oomStatus(metadata, limits)
 	}
 
 	var status execution.Status
@@ -235,7 +255,7 @@ func (r *executor) Run(ctx context.Context) (*models.RunResult, error) {
 	if err != nil {
 		r.logger.Infow("Run error", "error", err.Error(), "output", output)
 		metadata, metadataErr := instance.GetMetadata()
-		if metadataErr == nil && (metadata.FailedStatus != "" || metadata.FailedMessage != "") {
+		if metadataErr == nil && (metadata.FailedStatus != "" || metadata.FailedMessage != "" || metadata.OOMKilled) {
 			return &models.RunResult{
 				Status:   statusFromMetadata(metadata, r.limits),
 				Output:   output,
@@ -269,6 +289,11 @@ func (r *executor) Run(ctx context.Context) (*models.RunResult, error) {
 		// answer, so it must stay whole. Bounded by the 16 MiB capture cap.
 		Output: output,
 		Status: execution.RUN_PASSED,
+	}
+	// A child process (e.g. one forked by run_script.sh) can be OOM-killed while
+	// the script itself still exits 0.
+	if metadata.OOMKilled {
+		runResult.Status = oomStatus(metadata, r.limits)
 	}
 
 	return runResult, nil
@@ -506,7 +531,7 @@ func (t *testcaseGroupRunner) RunTestCase(ctx context.Context, tc *models.TestCa
 	}
 
 	status := execution.RUN_PASSED
-	if metadata.FailedStatus != "" {
+	if metadata.FailedStatus != "" || metadata.OOMKilled {
 		status = statusFromMetadata(metadata, t.limits)
 	}
 
