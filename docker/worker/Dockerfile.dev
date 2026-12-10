@@ -1,4 +1,4 @@
-FROM cskulab/isolate-with-compilers:1.2.0
+FROM cskulab/isolate-with-compilers:1.2.1
 
 ARG TARGETARCH
 
