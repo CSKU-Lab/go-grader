@@ -1,5 +1,5 @@
 # Use an official Golang image as a base
-FROM cskulab/isolate-with-compilers:1.0.0
+FROM cskulab/isolate-with-compilers:1.1.2
 
 # Install dependencies
 RUN apt-get update && apt-get install -y curl tar git
