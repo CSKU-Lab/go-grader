@@ -1,3 +1,10 @@
+## [0.9.2](https://github.com/CSKU-Lab/go-grader/compare/v0.9.1...v0.9.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* **worker:** give build steps HOME and more open files ([ff5997a](https://github.com/CSKU-Lab/go-grader/commit/ff5997a1af5d7e11cdc4da98f8c8bdfdeaae9ea6))
+
 ## [0.9.1](https://github.com/CSKU-Lab/go-grader/compare/v0.9.0...v0.9.1) (2026-12-10)
 
 
