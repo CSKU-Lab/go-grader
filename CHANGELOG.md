@@ -1,3 +1,10 @@
+# [0.9.0](https://github.com/CSKU-Lab/go-grader/compare/v0.8.0...v0.9.0) (2026-12-10)
+
+
+### Features
+
+* **worker:** opt-in cgroup memory limits for isolate (ISOLATE_CGROUP) ([a790824](https://github.com/CSKU-Lab/go-grader/commit/a7908245ccce364ec723c74b905765a162724498))
+
 # [0.8.0](https://github.com/CSKU-Lab/go-grader/compare/v0.7.14...v0.8.0) (2026-08-30)
 
 
