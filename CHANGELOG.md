@@ -1,3 +1,10 @@
+## [0.9.3](https://github.com/CSKU-Lab/go-grader/compare/v0.9.2...v0.9.3) (2026-12-10)
+
+
+### Bug Fixes
+
+* update isolate-with-compilers base image to 1.2.0 ([6b56a1c](https://github.com/CSKU-Lab/go-grader/commit/6b56a1c9e1e0761b4bbb1f9bfccc368d72e6f240))
+
 ## [0.9.2](https://github.com/CSKU-Lab/go-grader/compare/v0.9.1...v0.9.2) (2026-12-10)
 
 
