@@ -1,3 +1,10 @@
+## [0.9.5](https://github.com/CSKU-Lab/go-grader/compare/v0.9.4...v0.9.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **worker:** truncate retained test case message to stop OOM ([0e24766](https://github.com/CSKU-Lab/go-grader/commit/0e247662dbe51684e94c2a894c00aff8b63ceff3))
+
 ## [0.9.4](https://github.com/CSKU-Lab/go-grader/compare/v0.9.3...v0.9.4) (2026-12-10)
 
 
