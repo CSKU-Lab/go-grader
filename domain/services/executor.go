@@ -472,15 +472,22 @@ func (t *testcaseGroupRunner) GetTestCaseResult(ctx context.Context, tc *models.
 		message = compareResult
 	}
 
+	return newTestCaseResult(tc, status, output, message, metadata), nil
+}
+
+// newTestCaseResult builds the result retained for a test case. Both output and
+// message are truncated: message holds the full program output when the test case
+// did not pass, so keeping it whole would hold up to 16 MiB per test case.
+func newTestCaseResult(tc *models.TestCase, status execution.Status, output, message string, metadata *testcaseMetadata) *models.TestCaseResult {
 	return &models.TestCaseResult{
 		ID:       tc.ID,
 		Status:   status,
 		Input:    tc.Input,
 		Output:   truncateOutput(output),
-		Message:  message,
+		Message:  truncateOutput(message),
 		WallTime: metadata.walltime,
 		Memory:   metadata.memory,
-	}, nil
+	}
 }
 
 type testcaseMetadata struct {
